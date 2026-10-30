@@ -108,6 +108,19 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
         }
     }
 
+    // Prevent screen from dimming/locking while video is playing
+    DisposableEffect(isPlaying) {
+        val window = activity?.window
+        if (isPlaying) {
+            window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     // Auto-hide controls after 3 seconds of playing
     LaunchedEffect(isPlaying, showControls, isSeeking) {
         if (isPlaying && showControls && !isSeeking) {
