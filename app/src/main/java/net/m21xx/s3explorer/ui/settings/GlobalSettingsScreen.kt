@@ -205,6 +205,36 @@ fun GlobalSettingsScreen(
                 }
             )
 
+            ListItem(
+                headlineContent = { Text("Thumbnail cache size (MB)") },
+                supportingContent = {
+                    Column {
+                        Text("Max cache storage: ${prefs.thumbnailCacheSizeMB} MB (64 MB – 2048 MB)")
+                        Slider(
+                            value = prefs.thumbnailCacheSizeMB.toFloat(),
+                            onValueChange = { viewModel.updateThumbnailCacheSizeMB(it.toInt()) },
+                            valueRange = 64f..2048f,
+                            steps = 30
+                        )
+                    }
+                }
+            )
+
+            ListItem(
+                headlineContent = { Text("Video playback cache size (MB)") },
+                supportingContent = {
+                    Column {
+                        Text("Max stream cache storage: ${prefs.videoCacheSizeMB} MB (128 MB – 4096 MB)")
+                        Slider(
+                            value = prefs.videoCacheSizeMB.toFloat(),
+                            onValueChange = { viewModel.updateVideoCacheSizeMB(it.toInt()) },
+                            valueRange = 128f..4096f,
+                            steps = 30
+                        )
+                    }
+                }
+            )
+
             HorizontalDivider()
 
             // Section: Miscellaneous

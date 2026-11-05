@@ -1,5 +1,6 @@
 package net.m21xx.s3explorer.ui.viewer
 
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -10,8 +11,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,14 +37,17 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.CacheDataSource
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import coil.decode.VideoFrameDecoder
 import kotlinx.coroutines.launch
-import net.m21xx.s3explorer.ui.explorer.components.ObjectActionBottomSheet
+import net.m21xx.s3explorer.data.local.cache.VideoThumbnailRequest
 import net.m21xx.s3explorer.data.local.entity.S3ObjectEntity
+import net.m21xx.s3explorer.ui.explorer.components.ObjectActionBottomSheet
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MediaViewerScreen(
     onNavigateBack: () -> Unit,
@@ -87,12 +91,16 @@ fun MediaViewerScreen(
 
             HorizontalPager(
                 state = pagerState,
+                beyondBoundsPageCount = 1,
                 modifier = Modifier.fillMaxSize(),
                 key = { page -> uiState.mediaItems[page].entity.objectKey }
             ) { page ->
                 val item = uiState.mediaItems[page]
                 MediaPage(
                     item = item,
+                    isSelectedPage = (pagerState.currentPage == page),
+                    cacheDataSourceFactory = viewModel.mediaCacheManager.cacheDataSourceFactory,
+                    getPresignedUrlSync = { viewModel.getPresignedUrlSync(it) },
                     getPresignedUrl = { viewModel.getPresignedUrl(it) },
                     onLeftBorderTap = {
                         if (pagerState.currentPage > 0) {
@@ -111,22 +119,16 @@ fun MediaViewerScreen(
                     onSwipeDown = onNavigateBack
                 )
             }
-        }
 
-        IconButton(
-            onClick = onNavigateBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 32.dp, start = 8.dp)
-        ) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
-        }
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 32.dp, start = 8.dp)
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+            }
 
-        if (uiState.mediaItems.isNotEmpty()) {
-            val pagerState = rememberPagerState(
-                initialPage = uiState.initialPage,
-                pageCount = { uiState.mediaItems.size }
-            )
             val currentItem = uiState.mediaItems.getOrNull(pagerState.currentPage)
             if (currentItem != null) {
                 IconButton(
@@ -156,67 +158,102 @@ fun MediaViewerScreen(
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 fun MediaPage(
     item: MediaItem,
+    isSelectedPage: Boolean,
+    cacheDataSourceFactory: CacheDataSource.Factory,
+    getPresignedUrlSync: (String) -> String?,
     getPresignedUrl: suspend (String) -> String?,
     onLeftBorderTap: () -> Unit,
     onRightBorderTap: () -> Unit,
     onSwipeDown: () -> Unit
 ) {
-    var url by remember { mutableStateOf<String?>(null) }
-    
+    var url by remember(item.entity.objectKey) {
+        mutableStateOf(getPresignedUrlSync(item.entity.objectKey))
+    }
+    var isPlayingVideo by remember { mutableStateOf(false) }
+
     LaunchedEffect(item.entity.objectKey) {
-        url = getPresignedUrl(item.entity.objectKey)
+        if (url == null) {
+            url = getPresignedUrl(item.entity.objectKey)
+        }
     }
 
-    ZoomableMediaBox(
-        modifier = Modifier.fillMaxSize(),
-        isZoomable = !item.isVideo,
-        onLeftBorderTap = onLeftBorderTap,
-        onRightBorderTap = onRightBorderTap,
-        onSwipeDown = onSwipeDown
-    ) {
-        if (url != null) {
-            val context = LocalContext.current
-            val model = remember(url, item.isVideo) {
-                val builder = ImageRequest.Builder(context)
-                    .data(url)
-                    .crossfade(true)
-                if (item.isVideo) {
-                    builder.decoderFactory { result, options, _ ->
-                        VideoFrameDecoder(result.source, options)
-                    }
-                }
-                builder.build()
-            }
-            
-            AsyncImage(
-                model = model,
-                contentDescription = item.entity.objectKey,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
-            )
+    // Reset video playing state if page is no longer active
+    LaunchedEffect(isSelectedPage) {
+        if (!isSelectedPage) {
+            isPlayingVideo = false
+        }
+    }
 
-            if (item.isVideo) {
-                Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play Video",
-                    tint = Color.White.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .size(64.dp)
-                        .align(Alignment.Center)
-                        .clickable {
-                            val intent = android.content.Intent(context, VideoPlayerActivity::class.java).apply {
-                                putExtra("url", url)
-                                putExtra("title", item.entity.objectKey.substringAfterLast('/'))
-                            }
-                            context.startActivity(intent)
-                        }
+    val context = LocalContext.current
+    val thumbKey = item.entity.thumbnailCacheKey()
+    val stableKey = item.entity.stableCacheKey()
+
+    val posterModel = remember(url, thumbKey, stableKey, item.isVideo) {
+        val dataModel: Any? = when {
+            url == null -> null
+            item.isVideo -> VideoThumbnailRequest(
+                url = url!!,
+                thumbnailCacheKey = thumbKey,
+                streamCacheKey = stableKey,
+                contentSize = item.entity.size
+            )
+            else -> url
+        }
+        ImageRequest.Builder(context)
+            .data(dataModel)
+            .memoryCacheKey(if (item.isVideo) thumbKey else stableKey)
+            .diskCacheKey(if (item.isVideo) thumbKey else stableKey)
+            .placeholderMemoryCacheKey(thumbKey)
+            .crossfade(false)
+            .build()
+    }
+
+    if (item.isVideo && isPlayingVideo && url != null) {
+        InlineVideoPlayer(
+            url = url!!,
+            streamCacheKey = stableKey,
+            posterModel = posterModel,
+            cacheDataSourceFactory = cacheDataSourceFactory,
+            isSelectedPage = isSelectedPage,
+            onSwipeDown = onSwipeDown,
+            modifier = Modifier.fillMaxSize()
+        )
+    } else {
+        ZoomableMediaBox(
+            modifier = Modifier.fillMaxSize(),
+            isZoomable = !item.isVideo,
+            onLeftBorderTap = onLeftBorderTap,
+            onRightBorderTap = onRightBorderTap,
+            onSwipeDown = onSwipeDown
+        ) {
+            if (url != null) {
+                AsyncImage(
+                    model = posterModel,
+                    contentDescription = item.entity.objectKey,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
                 )
+
+                if (item.isVideo) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = "Play Video",
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .align(Alignment.Center)
+                            .clickable {
+                                isPlayingVideo = true
+                            }
+                    )
+                }
+            } else {
+                CircularProgressIndicator(color = Color.White)
             }
-        } else {
-            CircularProgressIndicator(color = Color.White)
         }
     }
 }

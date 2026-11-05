@@ -74,6 +74,12 @@ object DatabaseModule {
             }
         }
 
+        val migration6To7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `s3_objects` ADD COLUMN `eTag` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         return Room.databaseBuilder(
             context,
             AppDatabase::class.java,
@@ -84,7 +90,8 @@ object DatabaseModule {
             migration2To3,
             migration3To4,
             migration4To5,
-            migration5To6
+            migration5To6,
+            migration6To7
         )
         .build()
     }

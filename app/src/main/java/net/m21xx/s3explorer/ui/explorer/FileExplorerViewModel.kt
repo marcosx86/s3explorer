@@ -52,8 +52,6 @@ class FileExplorerViewModel @Inject constructor(
     private val getFolderStatsUseCase: GetFolderStatsUseCase,
     private val transferManager: TransferManager
 ) : ViewModel() {
- 
-    private val thumbnailCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val _uiState = MutableStateFlow(FileExplorerState())
     val uiState: StateFlow<FileExplorerState> = _uiState.asStateFlow()
@@ -217,11 +215,13 @@ class FileExplorerViewModel @Inject constructor(
     }
 
     fun getThumbnailUrlSync(item: S3ObjectEntity): String? {
-        return thumbnailCache[item.objectKey]
+        val state = _uiState.value
+        return getPresignedUrlUseCase.getCached(state.profileId, state.bucketName, item.objectKey)
     }
 
     suspend fun getThumbnailUrl(item: S3ObjectEntity): String? {
-        thumbnailCache[item.objectKey]?.let { return it }
+        val state = _uiState.value
+        getPresignedUrlUseCase.getCached(state.profileId, state.bucketName, item.objectKey)?.let { return it }
 
         val filename = item.objectKey.substringAfterLast('/')
         val extension = if (filename.contains('.')) filename.substringAfterLast('.').lowercase() else ""
@@ -229,11 +229,7 @@ class FileExplorerViewModel @Inject constructor(
         val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
 
         if (mimeType != null && (mimeType.startsWith("image/") || mimeType.startsWith("video/"))) {
-            val url = getPresignedUrlUseCase.execute(_uiState.value.profileId, _uiState.value.bucketName, item.objectKey)
-            if (url != null) {
-                thumbnailCache[item.objectKey] = url
-            }
-            return url
+            return getPresignedUrlUseCase.execute(state.profileId, state.bucketName, item.objectKey)
         }
         return null
     }

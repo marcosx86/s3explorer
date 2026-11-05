@@ -39,15 +39,46 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
-import coil.decode.VideoFrameDecoder
 import coil.request.ImageRequest
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import net.m21xx.s3explorer.data.local.cache.VideoThumbnailRequest
 import net.m21xx.s3explorer.data.local.entity.S3ObjectEntity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+@Composable
+private fun rememberThumbnailImageRequest(
+    item: S3ObjectEntity,
+    url: String?,
+    isVideo: Boolean
+): ImageRequest {
+    val context = LocalContext.current
+    val thumbKey = item.thumbnailCacheKey()
+    val stableKey = item.stableCacheKey()
+    return remember(url, thumbKey, isVideo) {
+        val dataModel: Any? = when {
+            url == null -> null
+            isVideo -> VideoThumbnailRequest(
+                url = url,
+                thumbnailCacheKey = thumbKey,
+                streamCacheKey = stableKey,
+                contentSize = item.size
+            )
+            else -> url
+        }
+        ImageRequest.Builder(context)
+            .data(dataModel)
+            .size(384)
+            .memoryCacheKey(thumbKey)
+            .diskCacheKey(if (isVideo) thumbKey else stableKey)
+            .crossfade(true)
+            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+            .build()
+    }
+}
 
 private fun getPlaceholderIcon(extension: String, mimeType: String?): androidx.compose.ui.graphics.vector.ImageVector {
     if (mimeType != null) {
@@ -292,19 +323,7 @@ fun DetailedListItem(
                 }
                 if (shouldShowThumbnail) {
                     SubcomposeAsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(url)
-                            .size(128)
-                            .crossfade(true)
-                            .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                            .apply {
-                                if (isVideo) {
-                                    decoderFactory { result, options, _ ->
-                                        VideoFrameDecoder(result.source, options)
-                                    }
-                                }
-                            }
-                            .build(),
+                        model = rememberThumbnailImageRequest(item = item, url = url, isVideo = isVideo),
                         contentDescription = "File thumbnail",
                         loading = {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -380,19 +399,7 @@ fun CompactListItem(
         }
         if (shouldShowThumbnail) {
             SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(url)
-                    .size(96)
-                    .crossfade(true)
-                    .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                    .apply {
-                        if (isVideo) {
-                            decoderFactory { result, options, _ ->
-                                VideoFrameDecoder(result.source, options)
-                            }
-                        }
-                    }
-                    .build(),
+                model = rememberThumbnailImageRequest(item = item, url = url, isVideo = isVideo),
                 contentDescription = "File thumbnail",
                 loading = {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -470,19 +477,7 @@ fun GalleryCardItem(
         Box(modifier = Modifier.fillMaxSize()) {
             if (shouldShowThumbnail) {
                 SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(url)
-                        .size(720)
-                        .crossfade(true)
-                        .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
-                        .apply {
-                            if (isVideo) {
-                                decoderFactory { result, options, _ ->
-                                    VideoFrameDecoder(result.source, options)
-                                }
-                            }
-                        }
-                        .build(),
+                    model = rememberThumbnailImageRequest(item = item, url = url, isVideo = isVideo),
                     contentDescription = "File thumbnail",
                     loading = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

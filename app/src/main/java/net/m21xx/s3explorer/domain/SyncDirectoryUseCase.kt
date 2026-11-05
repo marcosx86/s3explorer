@@ -68,7 +68,8 @@ class SyncDirectoryUseCase @Inject constructor(
                     lastModified = file.lastModified?.epochMilliseconds ?: 0L,
                     isDirectory = false,
                     parentPrefix = prefix,
-                    extension = extension
+                    extension = extension,
+                    eTag = file.eTag?.trim('"') ?: ""
                 )
             )
         }

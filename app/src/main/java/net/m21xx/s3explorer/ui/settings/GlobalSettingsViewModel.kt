@@ -70,6 +70,20 @@ class GlobalSettingsViewModel @Inject constructor(
         }
     }
 
+    fun updateThumbnailCacheSizeMB(sizeMB: Int) {
+        viewModelScope.launch {
+            val rounded = ((sizeMB + 32) / 64 * 64).coerceIn(64, 2048)
+            settingsDataStore.setThumbnailCacheSizeMB(rounded)
+        }
+    }
+
+    fun updateVideoCacheSizeMB(sizeMB: Int) {
+        viewModelScope.launch {
+            val rounded = ((sizeMB + 64) / 128 * 128).coerceIn(128, 4096)
+            settingsDataStore.setVideoCacheSizeMB(rounded)
+        }
+    }
+
     fun setThemeMode(mode: String) {
         viewModelScope.launch {
             settingsDataStore.setThemeMode(mode)

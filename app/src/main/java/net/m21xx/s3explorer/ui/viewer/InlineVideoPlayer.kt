@@ -2,10 +2,7 @@ package net.m21xx.s3explorer.ui.viewer
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import android.os.Bundle
-import android.text.TextUtils
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,79 +13,93 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.ScreenLockRotation
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
 
-class VideoPlayerActivity : ComponentActivity() {
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        // Make activity fullscreen / immersive
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-        insetsController.hide(WindowInsetsCompat.Type.systemBars())
-        insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-
-        val url = intent.getStringExtra("url") ?: return finish()
-        val title = intent.getStringExtra("title") ?: "Video"
-
-        setContent {
-            MaterialTheme {
-                VideoPlayerScreen(url = url, title = title, onBack = { finish() })
-            }
-        }
-    }
-}
-
+@OptIn(UnstableApi::class)
 @Composable
-fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
+fun InlineVideoPlayer(
+    url: String,
+    streamCacheKey: String,
+    posterModel: ImageRequest,
+    cacheDataSourceFactory: CacheDataSource.Factory,
+    isSelectedPage: Boolean,
+    onSwipeDown: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val context = LocalContext.current
     val activity = context as? Activity
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
-            prepare()
-            playWhenReady = true
-        }
+    val exoPlayer = remember(url, streamCacheKey) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 50_000,
+                /* bufferForPlaybackMs = */ 500,
+                /* bufferForPlaybackAfterRebufferMs = */ 1_500
+            )
+            .build()
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(cacheDataSourceFactory)
+
+        val mediaItem = MediaItem.Builder()
+            .setUri(url)
+            .setCustomCacheKey(streamCacheKey)
+            .build()
+
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setMediaItem(mediaItem)
+                prepare()
+                playWhenReady = true
+            }
     }
 
     var isPlaying by remember { mutableStateOf(exoPlayer.isPlaying) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var hasRenderedFirstFrame by remember(url) { mutableStateOf(false) }
     var currentPosition by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var showControls by remember { mutableStateOf(true) }
-    var isFullscreen by remember { mutableStateOf(activity?.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) }
-    
     var isSeeking by remember { mutableStateOf(false) }
     var isLooping by remember { mutableStateOf(false) }
     var isRotationLocked by remember { mutableStateOf(false) }
+
+    // Pause player when page is swiped away
+    LaunchedEffect(isSelectedPage) {
+        if (!isSelectedPage) {
+            exoPlayer.pause()
+        }
+    }
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -96,22 +107,28 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
                 isPlaying = playing
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = (playbackState == Player.STATE_BUFFERING)
                 if (playbackState == Player.STATE_READY) {
                     duration = exoPlayer.duration.coerceAtLeast(0L)
                 }
+            }
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+            // Reset requested orientation if modified
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    // Prevent screen from dimming/locking while video is playing
-    DisposableEffect(isPlaying) {
+    // Keep screen on while video is playing on active page
+    DisposableEffect(isPlaying, isSelectedPage) {
         val window = activity?.window
-        if (isPlaying) {
+        if (isPlaying && isSelectedPage) {
             window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -134,22 +151,22 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
             if (!isSeeking) {
                 currentPosition = exoPlayer.currentPosition
             }
-            delay(50L) // Poll every 50ms for smooth progress bar
+            delay(50L)
         }
     }
 
     val interactionSource = remember { MutableInteractionSource() }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(Unit) {
                 detectVerticalDragGestures(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
-                        if (dragAmount > 50f) { // Swipe down threshold
-                            onBack()
+                        if (dragAmount > 50f) {
+                            onSwipeDown()
                         }
                     }
                 )
@@ -161,11 +178,11 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
                 showControls = !showControls
             }
     ) {
-        // Video Surface
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
+                    setKeepContentOnPlayerReset(true)
                     player = exoPlayer
                     layoutParams = android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
@@ -176,7 +193,23 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Overlay
+        // Keep cached poster frame visible until ExoPlayer renders the very first video frame
+        if (!hasRenderedFirstFrame) {
+            AsyncImage(
+                model = posterModel,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isBuffering && !hasRenderedFirstFrame) {
+            CircularProgressIndicator(
+                color = Color.White,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
         AnimatedVisibility(
             visible = showControls,
             enter = fadeIn(animationSpec = tween(300)),
@@ -184,61 +217,31 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
             modifier = Modifier.fillMaxSize()
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                
-                // Top Bar
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(top = 32.dp, bottom = 8.dp, start = 8.dp, end = 8.dp)
-                ) {
+                // Center Play/Pause button
+                if (!isBuffering || hasRenderedFirstFrame) {
                     IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.align(Alignment.CenterStart)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White
-                        )
-                    }
-                    
-                    Text(
-                        text = title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        onClick = {
+                            if (isPlaying) {
+                                exoPlayer.pause()
+                            } else {
+                                if (exoPlayer.playbackState == Player.STATE_ENDED) {
+                                    exoPlayer.seekTo(0)
+                                }
+                                exoPlayer.play()
+                            }
+                            showControls = true
+                        },
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(horizontal = 48.dp)
-                    )
-                }
-
-                // Center Play/Pause button
-                IconButton(
-                    onClick = {
-                        if (isPlaying) {
-                            exoPlayer.pause()
-                        } else {
-                            if (exoPlayer.playbackState == Player.STATE_ENDED) {
-                                exoPlayer.seekTo(0)
-                            }
-                            exoPlayer.play()
-                        }
-                        showControls = true
-                    },
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(64.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.size(64.dp)
-                    )
+                            .size(64.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier.size(64.dp)
+                        )
+                    }
                 }
 
                 // Bottom Panel
@@ -275,9 +278,8 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Timecode
                         Text(
-                            text = "${formatTime(currentPosition)} / ${formatTime(duration)}",
+                            text = "${formatVideoTime(currentPosition)} / ${formatVideoTime(duration)}",
                             color = Color.White,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -302,7 +304,7 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
                                     tint = if (isRotationLocked) Color.Red else Color.White
                                 )
                             }
-                            
+
                             // Loop Toggle
                             IconButton(
                                 onClick = {
@@ -316,27 +318,6 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
                                     tint = if (isLooping) Color.Red else Color.White
                                 )
                             }
-
-                            // Fullscreen Toggle
-                            IconButton(
-                                onClick = {
-                                    if (activity != null) {
-                                        if (isFullscreen) {
-                                            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                                            isFullscreen = false
-                                        } else {
-                                            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                                            isFullscreen = true
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                                    contentDescription = "Fullscreen Toggle",
-                                    tint = Color.White
-                                )
-                            }
                         }
                     }
                 }
@@ -345,7 +326,7 @@ fun VideoPlayerScreen(url: String, title: String, onBack: () -> Unit) {
     }
 }
 
-private fun formatTime(ms: Long): String {
+private fun formatVideoTime(ms: Long): String {
     val totalSeconds = TimeUnit.MILLISECONDS.toSeconds(ms)
     val hours = totalSeconds / 3600
     val minutes = (totalSeconds % 3600) / 60

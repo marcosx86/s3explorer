@@ -26,6 +26,8 @@ data class GlobalPreferences(
     val hideDotfiles: Boolean = false,
     val showImageThumbnails: Boolean = true,
     val showVideoThumbnails: Boolean = true,
+    val thumbnailCacheSizeMB: Int = 512,
+    val videoCacheSizeMB: Int = 1024,
     val themeMode: String = "System",
     val customUserAgent: String = "S3Explorer/1.0 (Android)",
     val sortBy: net.m21xx.s3explorer.ui.explorer.SortBy = net.m21xx.s3explorer.ui.explorer.SortBy.NAME,
@@ -45,6 +47,8 @@ class SettingsDataStore @Inject constructor(
     private val HIDE_DOTFILES_KEY = booleanPreferencesKey("hide_dotfiles")
     private val SHOW_THUMBNAILS_KEY = booleanPreferencesKey("show_thumbnails")
     private val SHOW_VIDEO_THUMBNAILS_KEY = booleanPreferencesKey("show_video_thumbnails")
+    private val THUMBNAIL_CACHE_SIZE_MB_KEY = intPreferencesKey("thumbnail_cache_size_mb")
+    private val VIDEO_CACHE_SIZE_MB_KEY = intPreferencesKey("video_cache_size_mb")
     private val THEME_MODE_KEY = stringPreferencesKey("theme_mode")
     private val CUSTOM_USER_AGENT_KEY = stringPreferencesKey("custom_user_agent")
     private val SORT_BY_KEY = stringPreferencesKey("sort_by")
@@ -69,6 +73,8 @@ class SettingsDataStore @Inject constructor(
             hideDotfiles = prefs[HIDE_DOTFILES_KEY] ?: false,
             showImageThumbnails = prefs[SHOW_THUMBNAILS_KEY] ?: true,
             showVideoThumbnails = prefs[SHOW_VIDEO_THUMBNAILS_KEY] ?: true,
+            thumbnailCacheSizeMB = (prefs[THUMBNAIL_CACHE_SIZE_MB_KEY] ?: 512).coerceIn(64, 2048),
+            videoCacheSizeMB = (prefs[VIDEO_CACHE_SIZE_MB_KEY] ?: 1024).coerceIn(128, 4096),
             themeMode = prefs[THEME_MODE_KEY] ?: "System",
             customUserAgent = prefs[CUSTOM_USER_AGENT_KEY] ?: "S3Explorer/1.0 (Android)",
             sortBy = try { net.m21xx.s3explorer.ui.explorer.SortBy.valueOf(prefs[SORT_BY_KEY] ?: "NAME") } catch (e: Exception) { net.m21xx.s3explorer.ui.explorer.SortBy.NAME },
@@ -90,6 +96,8 @@ class SettingsDataStore @Inject constructor(
     suspend fun setHideDotfiles(enabled: Boolean) = context.dataStore.edit { it[HIDE_DOTFILES_KEY] = enabled }
     suspend fun setShowThumbnails(enabled: Boolean) = context.dataStore.edit { it[SHOW_THUMBNAILS_KEY] = enabled }
     suspend fun setShowVideoThumbnails(enabled: Boolean) = context.dataStore.edit { it[SHOW_VIDEO_THUMBNAILS_KEY] = enabled }
+    suspend fun setThumbnailCacheSizeMB(sizeMB: Int) = context.dataStore.edit { it[THUMBNAIL_CACHE_SIZE_MB_KEY] = sizeMB.coerceIn(64, 2048) }
+    suspend fun setVideoCacheSizeMB(sizeMB: Int) = context.dataStore.edit { it[VIDEO_CACHE_SIZE_MB_KEY] = sizeMB.coerceIn(128, 4096) }
     suspend fun setThemeMode(mode: String) = context.dataStore.edit { it[THEME_MODE_KEY] = mode }
     suspend fun setCustomUserAgent(userAgent: String) = context.dataStore.edit { it[CUSTOM_USER_AGENT_KEY] = userAgent }
     suspend fun setSortBy(sortBy: net.m21xx.s3explorer.ui.explorer.SortBy) = context.dataStore.edit { it[SORT_BY_KEY] = sortBy.name }

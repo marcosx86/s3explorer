@@ -5,11 +5,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.m21xx.s3explorer.data.local.cache.MediaCacheManager
 import net.m21xx.s3explorer.data.local.dao.S3ObjectDao
 import net.m21xx.s3explorer.data.local.entity.S3ObjectEntity
 import net.m21xx.s3explorer.domain.GetPresignedUrlUseCase
@@ -35,10 +38,9 @@ data class MediaViewerState(
 class MediaViewerViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val s3ObjectDao: S3ObjectDao,
-    private val getPresignedUrlUseCase: GetPresignedUrlUseCase
+    private val getPresignedUrlUseCase: GetPresignedUrlUseCase,
+    val mediaCacheManager: MediaCacheManager
 ) : ViewModel() {
-
-    private val thumbnailCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private val _uiState = MutableStateFlow(MediaViewerState())
     val uiState: StateFlow<MediaViewerState> = _uiState.asStateFlow()
@@ -60,7 +62,7 @@ class MediaViewerViewModel @Inject constructor(
             try {
                 val allFiles = s3ObjectDao.getAllFilesByPrefix(profileId, bucketName, parentPrefix)
                 
-                val mediaItems = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val mediaItems = withContext(Dispatchers.Default) {
                     allFiles.mapNotNull { entity ->
                         val filename = entity.objectKey.substringAfterLast('/')
                         val extension = if (filename.contains('.')) filename.substringAfterLast('.').lowercase() else ""
@@ -94,14 +96,13 @@ class MediaViewerViewModel @Inject constructor(
         }
     }
 
-    suspend fun getPresignedUrl(objectKey: String): String? {
-        thumbnailCache[objectKey]?.let { return it }
-
+    fun getPresignedUrlSync(objectKey: String): String? {
         val state = _uiState.value
-        val url = getPresignedUrlUseCase.execute(state.profileId, state.bucketName, objectKey)
-        if (url != null) {
-            thumbnailCache[objectKey] = url
-        }
-        return url
+        return getPresignedUrlUseCase.getCached(state.profileId, state.bucketName, objectKey)
+    }
+
+    suspend fun getPresignedUrl(objectKey: String): String? {
+        val state = _uiState.value
+        return getPresignedUrlUseCase.execute(state.profileId, state.bucketName, objectKey)
     }
 }
