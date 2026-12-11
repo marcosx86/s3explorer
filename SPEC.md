@@ -39,6 +39,11 @@
 - Unit tests: `.\gradlew.bat testDebugUnitTest`
 - F-Droid reproducible release build: `.\gradlew.bat assembleRelease -Pfdroid=true`
 
+### CI Pipeline (`.github/workflows/android.yml`)
+- **`check`:** Compiles debug Kotlin and runs unit tests (`./gradlew compileDebugKotlin testDebugUnitTest`); runs `./gradlew lintDebug` non-blocking (`continue-on-error: true`) so cosmetic lint findings do not break the pipeline.
+- **`audit`:** Runs `aquasecurity/trivy-action` filesystem scan (`vuln,secret`, `CRITICAL,HIGH`, `ignore-unfixed: true`) to catch vulnerable dependencies and secret leaks.
+- **`build` (`needs: [check, audit]`):** Runs `./gradlew assembleRelease` and uploads `app/build/outputs/apk/release/*.apk` as `release-apk`.
+
 ---
 
 ## 3. Architecture & Package Layout
