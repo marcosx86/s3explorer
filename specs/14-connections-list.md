@@ -55,7 +55,7 @@ This screen triggers several distinct business operations:
 
 
 * **`DeleteProfileUseCase`:**
-* *Action:* As outlined in the Settings step, tapping the trash icon must trigger a cascading delete of the Room data, the encrypted Keystore credentials, and any local cached files tied exclusively to that profile.
+* *Action:* As outlined in the Settings step, tapping the trash icon must first open a confirmation dialog showing the connection's display name, and only upon confirmation trigger a cascading delete of the Room data, the encrypted Keystore credentials, and any local cached files tied exclusively to that profile.
 
 
 

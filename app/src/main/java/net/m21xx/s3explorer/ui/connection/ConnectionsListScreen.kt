@@ -36,6 +36,7 @@ fun ConnectionsListScreen(
     
     var globalMenuExpanded by remember { mutableStateOf(false) }
     var showClearListDialog by remember { mutableStateOf(false) }
+    var profileToDelete by remember { mutableStateOf<ConnectionProfileEntity?>(null) }
     
     val context = LocalContext.current
     
@@ -109,7 +110,7 @@ fun ConnectionsListScreen(
                                 viewModel.markProfileAsActive(profile.profileId)
                                 onNavigateToExplorer(profile.profileId, profile.defaultBucket) 
                             },
-                             onDelete = { viewModel.deleteProfile(profile.profileId) },
+                             onDelete = { profileToDelete = profile },
                              onRename = { 
                                  renameProfileId = profile.profileId
                                  val hasCustomAlias = profile.alias.isNotBlank() && profile.alias != profile.endpointUrl
@@ -149,6 +150,30 @@ fun ConnectionsListScreen(
             )
         }
         
+        // Delete Connection Confirmation Dialog
+        profileToDelete?.let { profile ->
+            val hasCustomAlias = profile.alias.isNotBlank() && profile.alias != profile.endpointUrl
+            val displayName = when {
+                hasCustomAlias -> profile.alias
+                profile.defaultBucket.isNotBlank() -> profile.defaultBucket
+                else -> profile.endpointUrl
+            }
+            AlertDialog(
+                onDismissRequest = { profileToDelete = null },
+                title = { Text("Delete Connection") },
+                text = { Text("Are you sure you want to delete \"$displayName\"? This action cannot be undone.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.deleteProfile(profile.profileId)
+                        profileToDelete = null
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { profileToDelete = null }) { Text("Cancel") }
+                }
+            )
+        }
+
         // Clear List Dialog
         if (showClearListDialog) {
             AlertDialog(

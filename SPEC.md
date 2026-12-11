@@ -136,6 +136,7 @@ All UI screens live inside `MainActivity` (`android:configChanges="orientation|s
 
 ### 6.1 Connection Management & Security
 - **Display Name Fallback:** `alias` -> `defaultBucket` -> `endpointUrl`.
+- **Safe Deletion:** Deleting an individual connection profile (as well as bulk "Clear List") requires an explicit confirmation dialog before erasing credentials and cached Room rows.
 - **Biometric AppLock:** `MainActivity` + `ProcessLifecycleOwner` enforce `BiometricPrompt` on cold start (after 2000 ms splash screen) and foreground return when `enableLockScreen` is enabled and `lockGracePeriodSeconds` is exceeded.
 - **Import / Export:** Base64-encoded JSON (`.dat`) via Storage Access Framework.
 
