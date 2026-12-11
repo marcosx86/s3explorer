@@ -58,6 +58,7 @@ import net.m21xx.s3explorer.ui.explorer.components.ObjectActionBottomSheet
 import net.m21xx.s3explorer.ui.explorer.components.DeleteConfirmationDialog
 import net.m21xx.s3explorer.ui.explorer.components.RenameDialog
 import net.m21xx.s3explorer.ui.explorer.components.PropertiesDialog
+import net.m21xx.s3explorer.ui.explorer.components.ShareObjectDialog
 import net.m21xx.s3explorer.data.local.entity.S3ObjectEntity
 import net.m21xx.s3explorer.domain.StorageStatsSummary
 import android.os.Environment
@@ -90,6 +91,7 @@ fun FileExplorerScreen(
     var itemsToDelete by remember { mutableStateOf<List<String>?>(null) }
     var itemToRename by remember { mutableStateOf<S3ObjectEntity?>(null) }
     var itemToShowProperties by remember { mutableStateOf<S3ObjectEntity?>(null) }
+    var itemToShare by remember { mutableStateOf<S3ObjectEntity?>(null) }
     var folderStats by remember { mutableStateOf<StorageStatsSummary?>(null) }
     var isLoadingStats by remember { mutableStateOf(false) }
 
@@ -647,7 +649,10 @@ fun FileExplorerScreen(
             s3Object = obj,
             onDismissRequest = { contextObject = null },
             onOpenWithClick = { /* TODO */ contextObject = null },
-            onShareClick = { /* TODO */ contextObject = null },
+            onShareClick = {
+                itemToShare = obj
+                contextObject = null
+            },
             onRenameClick = { 
                 itemToRename = obj
                 contextObject = null 
@@ -720,6 +725,15 @@ fun FileExplorerScreen(
                 folderStats = null
                 isLoadingStats = false
             }
+        )
+    }
+
+    itemToShare?.let { obj ->
+        ShareObjectDialog(
+            s3Object = obj,
+            onGenerateLink = { expiration -> viewModel.generateShareLink(obj.objectKey, expiration) },
+            onPrepareShareFile = { viewModel.prepareShareFile(obj) },
+            onDismiss = { itemToShare = null }
         )
     }
 

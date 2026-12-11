@@ -19,6 +19,7 @@ import net.m21xx.s3explorer.domain.DeleteObjectUseCase
 import net.m21xx.s3explorer.domain.DownloadObjectUseCase
 import net.m21xx.s3explorer.domain.GetFolderStatsUseCase
 import net.m21xx.s3explorer.domain.GetPresignedUrlUseCase
+import net.m21xx.s3explorer.domain.PrepareShareFileUseCase
 import net.m21xx.s3explorer.domain.RenameObjectUseCase
 import net.m21xx.s3explorer.domain.StorageStatsSummary
 import net.m21xx.s3explorer.domain.SyncDirectoryUseCase
@@ -27,6 +28,7 @@ import net.m21xx.s3explorer.domain.transfer.TransferState
 import net.m21xx.s3explorer.domain.transfer.TransferStatus
 import java.io.File
 import javax.inject.Inject
+import kotlin.time.Duration
 
 data class MediaItem(
     val entity: S3ObjectEntity,
@@ -54,6 +56,7 @@ class MediaViewerViewModel @Inject constructor(
     private val renameObjectUseCase: RenameObjectUseCase,
     private val downloadObjectUseCase: DownloadObjectUseCase,
     private val getFolderStatsUseCase: GetFolderStatsUseCase,
+    private val prepareShareFileUseCase: PrepareShareFileUseCase,
     private val transferManager: TransferManager,
     val mediaCacheManager: MediaCacheManager
 ) : ViewModel() {
@@ -196,5 +199,15 @@ class MediaViewerViewModel @Inject constructor(
 
     fun clearCompletedTransfers() {
         transferManager.clearCompletedTransfers()
+    }
+
+    suspend fun generateShareLink(objectKey: String, expiration: Duration): String? {
+        val state = _uiState.value
+        if (state.profileId.isEmpty()) return null
+        return getPresignedUrlUseCase.execute(state.profileId, state.bucketName, objectKey, expiration)
+    }
+
+    suspend fun prepareShareFile(item: S3ObjectEntity): File {
+        return prepareShareFileUseCase.execute(item)
     }
 }

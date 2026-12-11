@@ -143,8 +143,8 @@ All UI screens live inside `MainActivity` (`android:configChanges="orientation|s
 - **View Modes:** `DETAILED_LIST`, `COMPACT_LIST`, `GALLERY_SMALL` (2-col), `GALLERY_LARGE` (1-col) inside a unified `LazyVerticalGrid` preserving scroll position.
 - **Sorting & Filtering:** Dynamic SQLite `@RawQuery` in `S3ObjectDao` supporting `SortBy`, `SortDirection`, `foldersFirst`, `hideDotfiles`, and `LIKE` search queries.
 - **Context Actions (`ObjectActionBottomSheet`):**
-  - *Implemented in both Explorer and MediaViewer:* Rename (`CopyObject` + `DeleteObject`), Download (starts `TransferManager` + opens `TransfersBottomSheet`), Delete (confirmation dialog + sync), Properties & Recursive Folder Stats (`HeadObject` / `ListObjectsV2` crawl).
-  - *Planned / Stubbed:* `Open with`, `Share` (presigned URL to clipboard/ShareSheet), offline pinning, object versioning, Trash prefix (`.s3drive_trash/`), Media Backup worker, and SAF `DocumentsProvider`.
+  - *Implemented in both Explorer and MediaViewer:* Share (`ShareObjectDialog`: 1h/24h/7d pre-signed link copy/share + popup-cached file `FileProvider` `ACTION_SEND` Intent), Rename (`CopyObject` + `DeleteObject`), Download (starts `TransferManager` + opens `TransfersBottomSheet`), Delete (confirmation dialog + sync), Properties & Recursive Folder Stats (`HeadObject` / `ListObjectsV2` crawl).
+  - *Planned / Stubbed:* `Open with`, offline pinning, object versioning, Trash prefix (`.s3drive_trash/`), Media Backup worker, and SAF `DocumentsProvider`.
 
 ### 6.3 Media Thumbnails, Caching & Inline Video Player
 - **Singleton Presigned URL Cache (`GetPresignedUrlUseCase`):** Caches 1-hour presigned URLs for 50 minutes and profile auth for 5 minutes in memory, shared across Explorer and MediaViewer.
@@ -159,13 +159,13 @@ All UI screens live inside `MainActivity` (`android:configChanges="orientation|s
 
 ---
 
-## 7. Spec Index (`specs/01`–`23`)
+## 7. Spec Index (`specs/01`–`24`)
 
 | Specs | Topic | Notes |
 |---|---|---|
 | `01`–`04`, `14`, `20` | Bootstrap, New Connection, Bucket Selection, Connections List, Refinements | `Import all` modal in `20` marked as deferred |
 | `05`–`07`, `10`, `15`, `21` | Empty/Populated Explorer, Lazy Thumbs, Modes, Search, Selection | Superseded XML `RecyclerView` notes replaced by Compose `LazyVerticalGrid` |
-| `08`, `13`, `22` | File/Folder Actions, Properties, Object Actions & Transfers | `Open with` / `Share` / offline pin / ZIP download remain pending |
+| `08`, `13`, `22`, `24` | File/Folder Actions, Properties, Object Actions, Transfers & Share | `Share` implemented per `24`; `Open with` / offline pin / ZIP download remain pending |
 | `09`, `11` | Navigation Drawer & Ongoing Transfers | In-memory `TransferManager` + `TransferService`; Room `TransferEntity` & pause/resume pending |
 | `12`, `19` | Global & Account Settings, AppLock, About, Splash | Core settings implemented; SAF mount & remote thumb upload pending |
 | `16`, `23` | Media Viewer, Inline Video Player, Range Thumbnails & `SimpleCache` | Merged inline player & implemented Phases 1–3 from `23` |

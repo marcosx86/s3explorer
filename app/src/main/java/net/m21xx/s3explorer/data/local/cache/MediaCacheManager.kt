@@ -43,6 +43,10 @@ class MediaCacheManager @Inject constructor(
         File(context.cacheDir, "video_stream_cache").apply { mkdirs() }
     }
 
+    val sharedCacheDir: File by lazy {
+        File(context.cacheDir, "shared").apply { mkdirs() }
+    }
+
     val thumbnailDiskCache: DiskCache by lazy {
         val initialSizeMB = runBlocking(Dispatchers.IO) {
             try {
@@ -140,6 +144,10 @@ class MediaCacheManager @Inject constructor(
                     }
                 }
             }
+        } catch (_: Exception) {
+        }
+        try {
+            sharedCacheDir.listFiles()?.forEach { it.deleteRecursively() }
         } catch (_: Exception) {
         }
     }

@@ -9,6 +9,7 @@ import net.m21xx.s3explorer.data.repository.ConnectionRepository
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 
 @Singleton
@@ -57,8 +58,17 @@ class GetPresignedUrlUseCase @Inject constructor(
         urlCache.keys.removeIf { it.startsWith(prefix) }
     }
 
-    suspend fun execute(profileId: String, bucketName: String, objectKey: String): String? {
-        getCached(profileId, bucketName, objectKey)?.let { return it }
+    suspend fun execute(
+        profileId: String,
+        bucketName: String,
+        objectKey: String,
+        expiration: Duration = 1.hours
+    ): String? {
+        val clampedExpiration = ShareFileUtils.clampPresignExpiration(expiration)
+        val useDefaultCache = (clampedExpiration == 1.hours)
+        if (useDefaultCache) {
+            getCached(profileId, bucketName, objectKey)?.let { return it }
+        }
 
         val now = System.currentTimeMillis()
         val auth = profileAuthCache[profileId]?.takeIf { now < it.expiresAtMs } ?: run {
@@ -81,13 +91,15 @@ class GetPresignedUrlUseCase @Inject constructor(
             bucket = bucketName
             key = objectKey
         }
-        val presignedRequest = s3Client.presignGetObject(request, 1.hours)
+        val presignedRequest = s3Client.presignGetObject(request, clampedExpiration)
         val url = presignedRequest.url.toString()
 
-        urlCache[cacheKey(profileId, bucketName, objectKey)] = CachedUrl(
-            url = url,
-            expiresAtMs = System.currentTimeMillis() + URL_TTL_MS
-        )
+        if (useDefaultCache) {
+            urlCache[cacheKey(profileId, bucketName, objectKey)] = CachedUrl(
+                url = url,
+                expiresAtMs = System.currentTimeMillis() + URL_TTL_MS
+            )
+        }
 
         return url
     }
