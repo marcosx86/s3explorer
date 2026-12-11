@@ -130,6 +130,12 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    constraints {
+        implementation("com.google.guava:guava:33.8.0-android") {
+            because("Fixes transitive Guava CVEs (GHSA-5mg8-w23w-74h3, GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94) pulled by Media3")
+        }
+    }
 }
 
 configurations.configureEach {
