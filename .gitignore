@@ -2,6 +2,7 @@
 .gradle/
 build/
 */build/
+*.lockfile
 
 # Local configuration file (sdk path, etc)
 local.properties

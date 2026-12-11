@@ -40,9 +40,10 @@
 - F-Droid reproducible release build: `.\gradlew.bat assembleRelease -Pfdroid=true`
 
 ### CI Pipeline (`.github/workflows/android.yml`)
-- **`check`:** Compiles debug Kotlin and runs unit tests (`./gradlew compileDebugKotlin testDebugUnitTest`); runs `./gradlew lintDebug` non-blocking (`continue-on-error: true`) so cosmetic lint findings do not break the pipeline.
-- **`audit`:** Runs `aquasecurity/trivy-action` filesystem scan (`vuln,secret`, `CRITICAL,HIGH`, `ignore-unfixed: true`) to catch vulnerable dependencies and secret leaks.
-- **`build` (`needs: [check, audit]`):** Runs `./gradlew assembleRelease` and uploads `app/build/outputs/apk/release/*.apk` as `release-apk`.
+- **Least-Privilege & Node 24 Actions:** Top-level `permissions: contents: read`; uses `actions/checkout@v7`, `actions/setup-java@v5` (without duplicate `cache: gradle`), `gradle/actions/setup-gradle@v6`, and `actions/upload-artifact@v7` (`retention-days: 14`).
+- **`check`:** Runs `./gradlew compileDebugKotlin testDebugUnitTest --build-cache` (gating) and `./gradlew lintDebug --build-cache` (`android.lint.abortOnError = false` so cosmetic lint warnings do not fail the step or emit exit-code failure annotations), then uploads `lint-results-debug.html` as `lint-report`.
+- **`audit`:** Generates `app/gradle.lockfile` (`./gradlew :app:dependencies --configuration releaseRuntimeClasspath --write-locks -PdependencyLocking=true`) so transitive Maven/Android dependencies are resolved, then runs `aquasecurity/trivy-action` (`v0.36.0` SHA, `fs` scan, `vuln,secret`, `CRITICAL,HIGH`, `ignore-unfixed: true`).
+- **`build` (`needs: [check, audit]`):** Runs `./gradlew assembleRelease --build-cache` and uploads `app/build/outputs/apk/release/*.apk` as `release-apk` (`retention-days: 14`).
 
 ---
 

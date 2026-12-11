@@ -48,6 +48,9 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        abortOnError = false
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -143,5 +146,15 @@ configurations.configureEach {
 if (project.hasProperty("fdroid")) {
     tasks.matching { it.name.contains("ArtProfile") }.configureEach {
         enabled = false
+    }
+}
+
+// Opt-in Gradle dependency lockfile generation for CI vulnerability auditing (Trivy).
+// Keeps normal and F-Droid builds completely unaffected when -PdependencyLocking is absent.
+if (project.hasProperty("dependencyLocking")) {
+    configurations.configureEach {
+        if (isCanBeResolved) {
+            resolutionStrategy.activateDependencyLocking()
+        }
     }
 }
