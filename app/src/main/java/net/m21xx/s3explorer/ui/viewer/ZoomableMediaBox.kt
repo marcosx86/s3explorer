@@ -23,7 +23,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+internal enum class GestureAxis {
+    HORIZONTAL,
+    VERTICAL
+}
 
 @Composable
 fun ZoomableMediaBox(
@@ -48,10 +55,15 @@ fun ZoomableMediaBox(
             .clipToBounds()
             .pointerInput(isZoomable) {
                 val touchSlop = viewConfiguration.touchSlop
+                val lockThreshold = touchSlop * 0.6f
+                val swipeDownThreshold = maxOf(touchSlop * 4f, 80.dp.toPx())
+
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     var totalPan = Offset.Zero
                     var isDragging = false
+                    var lockedAxis: GestureAxis? = null
+                    var everZoomed = false
                     
                     do {
                         val event = awaitPointerEvent()
@@ -63,9 +75,11 @@ fun ZoomableMediaBox(
                         
                         if (isZooming) {
                             scale = newScale
+                            everZoomed = true
                         }
                         
                         if (scale > 1f) {
+                            everZoomed = true
                             totalPan += pan
                             if (isZooming || isDragging || totalPan.getDistance() > touchSlop) {
                                 isDragging = true
@@ -90,13 +104,29 @@ fun ZoomableMediaBox(
                                         it.consume()
                                     }
                                 }
+                            } else if (!everZoomed) {
+                                if (lockedAxis == null && totalPan.getDistance() > lockThreshold) {
+                                    lockedAxis = if (abs(totalPan.y) > abs(totalPan.x)) {
+                                        GestureAxis.VERTICAL
+                                    } else {
+                                        GestureAxis.HORIZONTAL
+                                    }
+                                }
+                                // Once locked to vertical, consume pointer events so HorizontalPager
+                                // cannot scroll sideways while the user is sliding down.
+                                if (lockedAxis == GestureAxis.VERTICAL) {
+                                    event.changes.forEach {
+                                        if (it.positionChanged()) {
+                                            it.consume()
+                                        }
+                                    }
+                                }
                             }
                         }
                     } while (event.changes.any { it.pressed })
 
-                    if (scale == 1f) {
-                        val threshold = touchSlop * 3
-                        if (totalPan.y > threshold && Math.abs(totalPan.y) > Math.abs(totalPan.x)) {
+                    if (!everZoomed && scale == 1f && lockedAxis == GestureAxis.VERTICAL) {
+                        if (totalPan.y > swipeDownThreshold) {
                             onSwipeDown?.invoke()
                         }
                     }

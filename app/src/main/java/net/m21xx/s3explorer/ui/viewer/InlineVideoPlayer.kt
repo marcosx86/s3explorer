@@ -8,9 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -22,12 +22,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -40,6 +45,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -101,6 +107,19 @@ fun InlineVideoPlayer(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -155,33 +174,69 @@ fun InlineVideoPlayer(
         }
     }
 
-    val interactionSource = remember { MutableInteractionSource() }
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (dragAmount > 50f) {
-                            onSwipeDown()
+                val touchSlop = viewConfiguration.touchSlop
+                val lockThreshold = touchSlop * 0.6f
+                val swipeDownThreshold = maxOf(touchSlop * 4f, 80.dp.toPx())
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalPan = Offset.Zero
+                    var lockedAxis: GestureAxis? = null
+                    var consumedByChild = down.isConsumed
+
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) {
+                            consumedByChild = true
+                        }
+                        if (!consumedByChild) {
+                            val pan = event.calculatePan()
+                            totalPan += pan
+
+                            if (lockedAxis == null && totalPan.getDistance() > lockThreshold) {
+                                lockedAxis = if (abs(totalPan.y) > abs(totalPan.x)) {
+                                    GestureAxis.VERTICAL
+                                } else {
+                                    GestureAxis.HORIZONTAL
+                                }
+                            }
+
+                            if (lockedAxis == GestureAxis.VERTICAL) {
+                                event.changes.forEach {
+                                    if (it.positionChanged()) {
+                                        it.consume()
+                                    }
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+
+                    if (!consumedByChild) {
+                        when (lockedAxis) {
+                            null -> showControls = !showControls
+                            GestureAxis.VERTICAL -> {
+                                if (totalPan.y > swipeDownThreshold) {
+                                    exoPlayer.pause()
+                                    onSwipeDown()
+                                }
+                            }
+                            GestureAxis.HORIZONTAL -> {
+                                // Handled by parent HorizontalPager
+                            }
                         }
                     }
-                )
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null
-            ) {
-                showControls = !showControls
+                }
             }
     ) {
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    useController = false
+                (android.view.LayoutInflater.from(ctx)
+                    .inflate(net.m21xx.s3explorer.R.layout.player_view_texture, null, false) as PlayerView).apply {
                     setKeepContentOnPlayerReset(true)
                     player = exoPlayer
                     layoutParams = android.view.ViewGroup.LayoutParams(

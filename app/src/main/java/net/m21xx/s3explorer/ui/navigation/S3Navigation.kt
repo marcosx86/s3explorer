@@ -132,7 +132,11 @@ fun S3NavHost(
             )
         ) {
             net.m21xx.s3explorer.ui.viewer.MediaViewerScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = {
+                    if (navController.currentBackStackEntry?.destination?.route == Destinations.MEDIA_VIEWER) {
+                        navController.popBackStack()
+                    }
+                }
             )
         }
 

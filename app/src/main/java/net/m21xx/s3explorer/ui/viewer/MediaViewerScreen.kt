@@ -1,5 +1,6 @@
 package net.m21xx.s3explorer.ui.viewer
 
+import android.os.Environment
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +45,12 @@ import coil.request.ImageRequest
 import kotlinx.coroutines.launch
 import net.m21xx.s3explorer.data.local.cache.VideoThumbnailRequest
 import net.m21xx.s3explorer.data.local.entity.S3ObjectEntity
+import net.m21xx.s3explorer.domain.StorageStatsSummary
+import net.m21xx.s3explorer.ui.explorer.components.DeleteConfirmationDialog
 import net.m21xx.s3explorer.ui.explorer.components.ObjectActionBottomSheet
+import net.m21xx.s3explorer.ui.explorer.components.PropertiesDialog
+import net.m21xx.s3explorer.ui.explorer.components.RenameDialog
+import net.m21xx.s3explorer.ui.explorer.components.TransfersBottomSheet
 
 @OptIn(UnstableApi::class)
 @kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -54,8 +60,17 @@ fun MediaViewerScreen(
     viewModel: MediaViewerViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val transfers by viewModel.transfers.collectAsState()
+    val coroutineScope = rememberCoroutineScope()
+
     var contextObject by remember { mutableStateOf<S3ObjectEntity?>(null) }
-    
+    var itemsToDelete by remember { mutableStateOf<List<String>?>(null) }
+    var itemToRename by remember { mutableStateOf<S3ObjectEntity?>(null) }
+    var itemToShowProperties by remember { mutableStateOf<S3ObjectEntity?>(null) }
+    var folderStats by remember { mutableStateOf<StorageStatsSummary?>(null) }
+    var isLoadingStats by remember { mutableStateOf(false) }
+    var showTransfersSheet by remember { mutableStateOf(false) }
+
     val view = LocalView.current
     val window = (view.context as? android.app.Activity)?.window
 
@@ -87,7 +102,6 @@ fun MediaViewerScreen(
                 initialPage = uiState.initialPage,
                 pageCount = { uiState.mediaItems.size }
             )
-            val coroutineScope = rememberCoroutineScope()
 
             HorizontalPager(
                 state = pagerState,
@@ -149,11 +163,90 @@ fun MediaViewerScreen(
             onDismissRequest = { contextObject = null },
             onOpenWithClick = { /* TODO */ contextObject = null },
             onShareClick = { /* TODO */ contextObject = null },
-            onRenameClick = { /* TODO */ contextObject = null },
-            onDownloadClick = { /* TODO */ contextObject = null },
-            onDeleteClick = { /* TODO */ contextObject = null },
-            onPropertiesClick = { /* TODO */ contextObject = null },
-            onFolderStatsClick = { /* TODO */ contextObject = null }
+            onRenameClick = {
+                itemToRename = obj
+                contextObject = null
+            },
+            onDownloadClick = {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                viewModel.downloadObject(obj.objectKey, downloadsDir)
+                contextObject = null
+                showTransfersSheet = true
+            },
+            onDeleteClick = {
+                itemsToDelete = listOf(obj.objectKey)
+                contextObject = null
+            },
+            onPropertiesClick = {
+                itemToShowProperties = obj
+                if (obj.isDirectory || obj.objectKey.endsWith("/")) {
+                    isLoadingStats = true
+                    coroutineScope.launch {
+                        folderStats = viewModel.getFolderStats(obj.objectKey)
+                        isLoadingStats = false
+                    }
+                }
+                contextObject = null
+            },
+            onFolderStatsClick = {
+                itemToShowProperties = obj
+                if (obj.isDirectory || obj.objectKey.endsWith("/")) {
+                    isLoadingStats = true
+                    coroutineScope.launch {
+                        folderStats = viewModel.getFolderStats(obj.objectKey)
+                        isLoadingStats = false
+                    }
+                }
+                contextObject = null
+            }
+        )
+    }
+
+    itemsToDelete?.let { keys ->
+        DeleteConfirmationDialog(
+            objectsToDelete = keys,
+            onConfirm = {
+                viewModel.deleteObjects(keys, onEmptyResult = onNavigateBack)
+                itemsToDelete = null
+            },
+            onDismiss = { itemsToDelete = null }
+        )
+    }
+
+    itemToRename?.let { obj ->
+        RenameDialog(
+            s3Object = obj,
+            onConfirm = { newName ->
+                val newKey = if (uiState.parentPrefix.isEmpty()) newName else "${uiState.parentPrefix}$newName"
+                viewModel.renameObject(obj.objectKey, newKey)
+                itemToRename = null
+            },
+            onDismiss = { itemToRename = null }
+        )
+    }
+
+    itemToShowProperties?.let { obj ->
+        PropertiesDialog(
+            s3Object = obj,
+            stats = folderStats,
+            isLoadingStats = isLoadingStats,
+            onDismiss = {
+                itemToShowProperties = null
+                folderStats = null
+                isLoadingStats = false
+            }
+        )
+    }
+
+    if (showTransfersSheet) {
+        TransfersBottomSheet(
+            transfers = transfers,
+            onDismissRequest = { showTransfersSheet = false },
+            onCancelTransfer = { id -> viewModel.cancelTransfer(id) },
+            onClearCompleted = {
+                viewModel.clearCompletedTransfers()
+                showTransfersSheet = false
+            }
         )
     }
 }
