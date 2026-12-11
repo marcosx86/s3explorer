@@ -103,12 +103,16 @@ jobs:
           retention-days: 14
 
       - name: Sign release APK
-        if: github.event_name != 'pull_request' && secrets.SIGNING_KEYSTORE_BASE64 != ''
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "Signing secret not configured; skipping APK signing."
+            exit 0
+          fi
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           UNSIGNED="app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -125,9 +129,11 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
-      - name: Upload release APK
+      - name: Upload signed release APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v7
         with:
           name: release-apk-signed
           path: app/build/outputs/apk/release/s3explorer-release-signed.apk
+          if-no-files-found: ignore
           retention-days: 14
